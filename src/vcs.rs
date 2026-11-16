@@ -2,11 +2,11 @@
 use breezyshim::branch::GenericBranch;
 use breezyshim::controldir::{open_containing_from_transport, open_from_transport};
 use breezyshim::error::Error as BrzError;
+use breezyshim::urlutils::{escape_utf8, unescape_utf8};
 use breezyshim::{
     get_transport, join_segment_parameters, split_segment_parameters, try_split_segment_parameters,
     Branch, Transport,
 };
-use percent_encoding::{utf8_percent_encode, CONTROLS};
 
 #[derive(Debug)]
 /// Errors that can occur when opening a branch.
@@ -261,12 +261,14 @@ impl BranchOpenError {
 /// Resolve which branch name to open.
 ///
 /// An explicit name always takes priority; otherwise falls back to the
-/// URL's own "branch" segment parameter.
-fn resolved_branch_name<'a>(
-    explicit: Option<&'a str>,
-    params: &'a std::collections::HashMap<String, String>,
-) -> Option<&'a str> {
-    explicit.or_else(|| params.get("branch").map(|s| s.as_str()))
+/// URL's own "branch" segment parameter, unescaped.
+fn resolved_branch_name(
+    explicit: Option<&str>,
+    params: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    explicit
+        .map(|s| s.to_string())
+        .or_else(|| params.get("branch").map(|s| unescape_utf8(s)))
 }
 
 /// Open a branch from a URL.
@@ -285,7 +287,7 @@ pub fn open_branch(
     let dir = open_from_transport(&transport, probers)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
 
-    dir.open_branch(name)
+    dir.open_branch(name.as_deref())
         .map(|branch| *branch)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))
 }
@@ -316,7 +318,7 @@ pub fn open_branch_containing(
         })?;
 
     let branch = dir
-        .open_branch(name)
+        .open_branch(name.as_deref())
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
     Ok((*branch, subpath))
 }
@@ -332,10 +334,7 @@ pub fn full_branch_url(branch: &dyn Branch) -> url::Url {
         Some(ref name) if name.is_empty() => branch.get_user_url(),
         Some(name) => {
             let (url, mut params) = split_segment_parameters(&branch.get_user_url());
-            params.insert(
-                "branch".to_string(),
-                utf8_percent_encode(&name, CONTROLS).to_string(),
-            );
+            params.insert("branch".to_string(), escape_utf8(&name, Some("")));
             join_segment_parameters(&url, params)
         }
     }
@@ -354,12 +353,23 @@ mod tests {
 
         // Test branch param
         assert_eq!(
-            resolved_branch_name(None, &params),
+            resolved_branch_name(None, &params).as_deref(),
             Some("lintian-fixes/main")
         );
 
+        // Test escaped branch param
+        let mut escaped = HashMap::new();
+        escaped.insert("branch".to_string(), "debian%2Fa%2Cb".to_string());
+        assert_eq!(
+            resolved_branch_name(None, &escaped).as_deref(),
+            Some("debian/a,b")
+        );
+
         // Test explicit override
-        assert_eq!(resolved_branch_name(Some("other"), &params), Some("other"));
+        assert_eq!(
+            resolved_branch_name(Some("other"), &params).as_deref(),
+            Some("other")
+        );
 
         // Test no branch param
         let empty = HashMap::new();
@@ -552,6 +562,61 @@ mod tests {
                 }
                 e => panic!("Expected Unavailable error, got {:?}", e),
             }
+        }
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_full_branch_url_escapes_name() {
+        use breezyshim::tree::WorkingTree;
+        let _test_env = breezyshim::testing::TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let format = breezyshim::controldir::ControlDirFormatRegistry::new()
+            .make_controldir("git")
+            .unwrap();
+        let wt = breezyshim::controldir::create_standalone_workingtree(td.path(), &format).unwrap();
+        let revid = wt.build_commit().message("x").commit().unwrap();
+        let branch = wt.controldir().create_branch(Some("debian/a,b")).unwrap();
+        branch.generate_revision_history(&revid).unwrap();
+        let url = full_branch_url(branch.as_ref());
+        assert_eq!(
+            url.as_str(),
+            format!(
+                "{},branch=debian%2Fa%2Cb",
+                Url::from_directory_path(td.path()).unwrap()
+            )
+        );
+        let reopened = open_branch(&url, None, None, None).unwrap();
+        assert_eq!(reopened.name(), Some("debian/a,b".to_string()));
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_full_branch_url_round_trip() {
+        use breezyshim::tree::WorkingTree;
+        let _test_env = breezyshim::testing::TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let format = breezyshim::controldir::ControlDirFormatRegistry::new()
+            .make_controldir("git")
+            .unwrap();
+        let wt = breezyshim::controldir::create_standalone_workingtree(td.path(), &format).unwrap();
+        let revid = wt.build_commit().message("x").commit().unwrap();
+        for (name, escaped) in [("debian/main", "debian%2Fmain"), ("a,b", "a%2Cb")] {
+            let branch = wt.controldir().create_branch(Some(name)).unwrap();
+            branch.generate_revision_history(&revid).unwrap();
+            let url = full_branch_url(branch.as_ref());
+            assert_eq!(
+                url.as_str(),
+                format!(
+                    "{},branch={}",
+                    Url::from_directory_path(td.path()).unwrap(),
+                    escaped
+                )
+            );
+            let reopened = open_branch(&url, None, None, None).unwrap();
+            assert_eq!(reopened.name(), Some(name.to_string()));
+            let (reopened, _) = open_branch_containing(&url, None, None, None).unwrap();
+            assert_eq!(reopened.name(), Some(name.to_string()));
         }
     }
 }
