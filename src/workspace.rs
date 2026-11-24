@@ -539,12 +539,16 @@ impl Workspace {
     }
 
     /// Return the branches that have changed
-    pub fn changed_branches(&self) -> Vec<(String, Option<RevisionId>, Option<RevisionId>)> {
+    ///
+    /// The name is `None` for a main branch without one, such as a git `HEAD` at a tag.
+    pub fn changed_branches(
+        &self,
+    ) -> Vec<(Option<String>, Option<RevisionId>, Option<RevisionId>)> {
         let main_branch = self.main_branch();
         let mut branches = vec![(
             main_branch
                 .as_ref()
-                .map_or_else(|| "".to_string(), |b| b.name().unwrap()),
+                .map_or_else(|| Some("".to_string()), |b| b.name()),
             main_branch.map(|b| b.last_revision()),
             Some(self.local_tree().last_revision().unwrap()),
         )];
@@ -563,7 +567,7 @@ impl Workspace {
 
             let from_revision = self.main_colo_revid().get(from_name).cloned();
 
-            branches.push((from_name.to_string(), from_revision, to_revision));
+            branches.push((Some(from_name.to_string()), from_revision, to_revision));
         }
 
         branches
@@ -838,7 +842,7 @@ mod tests {
         assert_eq!(
             ws.changed_branches(),
             vec![(
-                "".to_string(),
+                Some("".to_string()),
                 None,
                 Some(breezyshim::revisionid::RevisionId::null())
             )]
@@ -856,7 +860,7 @@ mod tests {
         assert!(ws.changes_since_base());
         assert_eq!(
             ws.changed_branches(),
-            vec![("".to_string(), None, Some(revid))]
+            vec![(Some("".to_string()), None, Some(revid))]
         );
 
         ws.destroy().unwrap();
@@ -879,7 +883,7 @@ mod tests {
         assert_eq!(
             ws.changed_branches(),
             vec![(
-                "".to_string(),
+                Some("".to_string()),
                 None,
                 Some(breezyshim::revisionid::RevisionId::null())
             )]
@@ -922,7 +926,7 @@ mod tests {
         assert!(ws.any_branch_changes());
         assert_eq!(
             vec![(
-                "".to_string(),
+                Some("".to_string()),
                 Some(breezyshim::revisionid::RevisionId::null()),
                 Some(ws.local_tree().last_revision().unwrap())
             )],
@@ -956,7 +960,7 @@ mod tests {
         assert!(ws.any_branch_changes());
         assert_eq!(
             vec![(
-                "".to_string(),
+                Some("".to_string()),
                 None,
                 Some(ws.local_tree().last_revision().unwrap())
             )],
@@ -964,6 +968,32 @@ mod tests {
         );
         std::mem::drop(ws);
         std::mem::drop(td);
+    }
+
+    #[test]
+    #[serial]
+    fn test_main_branch_without_name() {
+        let _test_env = TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let origin_dir = td.path().join("origin");
+        let origin =
+            breezyshim::controldir::create_standalone_workingtree(&origin_dir, "git").unwrap();
+        let revid = origin.build_commit().message("x").commit().unwrap();
+        origin
+            .branch()
+            .tags()
+            .unwrap()
+            .set_tag("v1.0", &revid)
+            .unwrap();
+        // Breezy only names branches for refs under refs/heads/.
+        std::fs::write(origin_dir.join(".git/HEAD"), "ref: refs/tags/v1.0\n").unwrap();
+        let main_branch = breezyshim::branch::open_as_generic(origin_dir.as_path()).unwrap();
+        let mut ws = Workspace::builder()
+            .dir(td.path().to_path_buf())
+            .build()
+            .unwrap();
+        ws.set_main_branch(main_branch).unwrap();
+        assert_eq!(ws.changed_branches()[0].0, None);
     }
 
     #[test]
@@ -1008,7 +1038,7 @@ mod tests {
         assert!(ws.any_branch_changes());
         assert_eq!(
             vec![(
-                "".to_string(),
+                Some("".to_string()),
                 Some(revid1),
                 Some(ws.local_tree().last_revision().unwrap())
             )],
@@ -1183,12 +1213,12 @@ mod tests {
         assert_eq!(
             vec![
                 (
-                    "".to_string(),
+                    Some("".to_string()),
                     Some(revid1),
                     Some(ws.local_tree().last_revision().unwrap())
                 ),
                 (
-                    "colo".to_string(),
+                    Some("colo".to_string()),
                     Some(colo_revid1.clone()),
                     Some(colo_revid1.clone())
                 ),
@@ -1253,7 +1283,7 @@ mod tests {
 
         assert_eq!(ws.local_tree().last_revision().unwrap(), resume_revid1);
         assert_eq!(
-            vec![("".to_string(), Some(revid1), Some(resume_revid1))],
+            vec![(Some("".to_string()), Some(revid1), Some(resume_revid1))],
             ws.changed_branches()
         );
 
@@ -1304,7 +1334,7 @@ mod tests {
         assert!(ws.changes_since_main());
         assert!(!ws.changes_since_base());
         assert_eq!(
-            vec![("".to_string(), Some(revid1), Some(resume_revid))],
+            vec![(Some("".to_string()), Some(revid1), Some(resume_revid))],
             ws.changed_branches()
         );
     }
@@ -1336,7 +1366,7 @@ mod tests {
         assert!(!ws.refreshed());
         assert!(ws.changes_since_main());
         assert_eq!(
-            vec![("".to_string(), Some(revid2), Some(resume_revid))],
+            vec![(Some("".to_string()), Some(revid2), Some(resume_revid))],
             ws.changed_branches()
         );
     }
@@ -1368,7 +1398,7 @@ mod tests {
         assert!(ws.refreshed());
         assert!(!ws.changes_since_main());
         assert_eq!(
-            vec![("".to_string(), Some(revid2.clone()), Some(revid2))],
+            vec![(Some("".to_string()), Some(revid2.clone()), Some(revid2))],
             ws.changed_branches()
         );
     }
@@ -1397,7 +1427,7 @@ mod tests {
         assert!(!ws.refreshed());
         assert!(!ws.changes_since_main());
         assert_eq!(
-            vec![("".to_string(), Some(revid2.clone()), Some(revid2))],
+            vec![(Some("".to_string()), Some(revid2.clone()), Some(revid2))],
             ws.changed_branches()
         );
     }
@@ -1428,7 +1458,7 @@ mod tests {
         assert!(!ws.refreshed());
         assert!(!ws.changes_since_main());
         assert_eq!(
-            vec![("".to_string(), Some(revid2.clone()), Some(revid2))],
+            vec![(Some("".to_string()), Some(revid2.clone()), Some(revid2))],
             ws.changed_branches()
         );
     }
@@ -1492,7 +1522,11 @@ mod tests {
         assert_eq!(ws.local_tree().last_revision().unwrap(), revid2);
 
         assert_eq!(
-            vec![("".to_string(), Some(revid2.clone()), Some(revid2.clone()))],
+            vec![(
+                Some("".to_string()),
+                Some(revid2.clone()),
+                Some(revid2.clone())
+            )],
             ws.changed_branches()
         );
         std::mem::drop(td);
@@ -1564,9 +1598,9 @@ mod tests {
         assert_eq!(ws.local_tree().last_revision().unwrap(), resume_revid1);
         assert_eq!(
             vec![
-                ("".to_string(), Some(revid1), Some(resume_revid1)),
+                (Some("".to_string()), Some(revid1), Some(resume_revid1)),
                 (
-                    "colo".to_string(),
+                    Some("colo".to_string()),
                     Some(colo_revid1.clone()),
                     Some(colo_revid1.clone())
                 ),
@@ -1652,9 +1686,13 @@ mod tests {
         assert_eq!(ws.local_tree().last_revision().unwrap(), revid2);
         assert_eq!(
             vec![
-                ("".to_string(), Some(revid2.clone()), Some(revid2.clone())),
                 (
-                    "colo".to_string(),
+                    Some("".to_string()),
+                    Some(revid2.clone()),
+                    Some(revid2.clone())
+                ),
+                (
+                    Some("colo".to_string()),
                     Some(colo_revid1.clone()),
                     Some(colo_revid1.clone())
                 ),
