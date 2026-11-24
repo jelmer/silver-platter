@@ -205,8 +205,6 @@ fn changelog_source_name(text: Vec<u8>) -> Result<Option<String>, Error> {
 
 /// Run a script in a tree and commit the result.
 ///
-/// This ignores newly added files.
-///
 /// # Arguments
 ///
 /// - `local_tree`: Local tree to run script in
@@ -380,6 +378,9 @@ pub fn script_runner(
 
     if commit_pending {
         let description = result.description.as_deref().unwrap();
+        local_tree
+            .smart_add(&[local_tree.abspath(subpath).unwrap().as_path()])
+            .unwrap();
         if update_changelog && !description.trim().is_empty() && local_tree.has_changes().unwrap() {
             let maintainer = match extra_env.map(|e| get_maintainer_from_env(|k| e.get(k).cloned()))
             {
@@ -396,9 +397,6 @@ pub fn script_runner(
                 None,
             );
         }
-        local_tree
-            .smart_add(&[local_tree.abspath(subpath).unwrap().as_path()])
-            .unwrap();
         if description.trim().is_empty() && local_tree.has_changes().unwrap() {
             return Err(Error::Other(
                 "Script left changes but gave no description to commit them with".to_string(),
@@ -486,6 +484,42 @@ mod tests {
             matches!(&err, super::Error::Other(msg) if msg.starts_with("Changelog parse error:")),
             "{err:?}"
         );
+    }
+
+    #[test]
+    #[serial]
+    fn test_changelog_entry_for_new_files() {
+        let _test_env = TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let d = td.path().join("t");
+        let tree = create_standalone_workingtree(&d, "git").unwrap();
+        std::fs::create_dir(d.join("debian")).unwrap();
+        std::fs::write(
+            d.join("debian/changelog"),
+            "foo (1.0-1) unstable; urgency=low\n\n  * Initial release.\n\n -- Joe Example <joe@example.com>  Mon, 01 Jan 1996 00:00:00 +0000\n",
+        )
+        .unwrap();
+        tree.smart_add(&[d.as_path()]).unwrap();
+        tree.build_commit().message("initial").commit().unwrap();
+
+        super::script_runner(
+            &tree,
+            &["sh", "-c", "echo foo > bar; echo Add bar"],
+            std::path::Path::new(""),
+            crate::CommitPending::Auto,
+            None,
+            Some("Joe Example <joe@example.com>"),
+            Some(std::collections::HashMap::from([
+                ("DEBFULLNAME".to_string(), "Joe Example".to_string()),
+                ("DEBEMAIL".to_string(), "joe@example.com".to_string()),
+            ])),
+            std::process::Stdio::null(),
+            Some(true),
+        )
+        .unwrap();
+
+        let changelog = std::fs::read_to_string(d.join("debian/changelog")).unwrap();
+        assert!(changelog.contains("  * Add bar"), "{changelog}");
     }
 
     #[test]
