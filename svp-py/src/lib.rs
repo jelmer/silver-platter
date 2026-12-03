@@ -224,7 +224,6 @@ impl From<PyPublishError> for PyErr {
         import_exception!(breezy.errors, NotBranchError);
         import_exception!(breezy.errors, UnsupportedOperation);
         import_exception!(breezy.errors, MergeProposalExists);
-        import_exception!(breezy.errors, PermissionDenied);
         import_exception!(breezy.errors, ReadOnlyError);
         import_exception!(breezy.forge, UnsupportedForge);
         import_exception!(breezy.forge, ForgeLoginRequired);
@@ -244,8 +243,8 @@ impl From<PyPublishError> for PyErr {
             silver_platter::publish::Error::UnrelatedBranchExists => {
                 PyErr::new::<UnrelatedBranchExists, _>("UnrelatedBranchExists")
             }
-            silver_platter::publish::Error::PermissionDenied => {
-                PyErr::new::<PermissionDenied, _>("PermissionDenied")
+            silver_platter::publish::Error::PermissionDenied(reason) => {
+                breezyshim::error::Error::PermissionDenied("PermissionDenied".into(), reason).into()
             }
             silver_platter::publish::Error::EmptyMergeProposal => {
                 PyErr::new::<EmptyMergeProposal, _>("EmptyMergeProposal")
