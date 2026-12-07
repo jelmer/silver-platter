@@ -1,6 +1,6 @@
 //! Codemod runner
 
-use crate::debian::{add_changelog_entry, control_files_in_root, guess_update_changelog};
+use crate::debian::{control_files_in_root, guess_update_changelog, try_add_changelog_entry};
 use crate::CommitPending;
 use breezyshim::error::Error as BrzError;
 use breezyshim::tree::WorkingTree;
@@ -387,14 +387,14 @@ pub fn script_runner(
                 _ => None,
             };
 
-            add_changelog_entry(
+            try_add_changelog_entry(
                 local_tree,
                 &debian_path.join("changelog"),
                 vec![description].as_slice(),
                 maintainer.as_ref(),
                 None,
                 None,
-            );
+            )?;
         }
         local_tree
             .smart_add(&[local_tree.abspath(subpath).unwrap().as_path()])
