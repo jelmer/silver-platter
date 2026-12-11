@@ -55,7 +55,7 @@ The simplest way to create a change as a merge proposal is to run something like
 
 ```shell
 
-svp run --mode=propose ./framwork.sh https://github.com/jelmer/dulwich
+svp run --mode=propose --command=$PWD/framwork.sh https://github.com/jelmer/dulwich
 ```
 
 where ``framwork.sh`` makes some modifications to a working copy and prints the
@@ -124,7 +124,7 @@ Silver-Platter supports creating multiple pull requests for different paths with
 To use monorepo support, specify the `--paths` option with comma-separated paths:
 
 ```shell
-svp run --mode=propose --paths=frontend,backend ./update-deps.sh https://github.com/org/monorepo
+svp run --mode=propose --paths=frontend,backend --command=$PWD/update-deps.sh https://github.com/org/monorepo
 ```
 
 This will:
@@ -171,17 +171,27 @@ This will then create a directory called "framwork", with a file called
 
 name: framwork
 work:
-- url: https://github.com/dulwich/dulwich
-  name: dulwich
-  description: I spotted that we often mistype *framework* as *framwork*.
-  commit-message: Fix a typo
+  dulwich:
+    url: https://github.com/dulwich/dulwich
+    description: I spotted that we often mistype *framework* as *framwork*.
+    commit-message: Fix a typo
+    mode: propose
+  xandikos:
+    url: https://github.com/jelmer/xandikos
+    description: I spotted that we often mistype *framework* as *framwork*.
+    commit-message: Fix a typo
+    mode: propose
+recipe:
+  name: framwork
+  command: |-
+   sed -i 's/framwork/framework/' README.rst
+   echo "Fix common typo: framwork ⇒ framework"
   mode: propose
-- url: https://github.com/jelmer/xandikos
-  name: dulwich
-  description: I spotted that we often mistype *framework* as *framwork*.
-  commit-message: Fix a typo
-  mode: propose
-recipe: ../framwork.yaml
+  merge-request:
+    commit-message: Fix a typo
+    description:
+      markdown: |-
+        I spotted that we often mistype *framework* as *framwork*.
 ```
 
 For each of the candidates, a clone with the changes is created. You can introspect
@@ -292,12 +302,12 @@ The following environment variables are provided for Debian packages:
 
 ## Credentials
 
-The ``svp hosters`` subcommand can be used to display the hosting sites that
+The ``svp forges`` subcommand can be used to display the hosting sites that
 silver-platter is aware of:
 
 ```shell
 
-svp hosters
+svp forges
 ```
 
 And to log into a new hosting site, simply run ``svp login BASE-URL``, e.g.:
