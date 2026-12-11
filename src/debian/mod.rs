@@ -79,15 +79,28 @@ pub fn add_changelog_entry(
     timestamp: Option<chrono::DateTime<chrono::FixedOffset>>,
     urgency: Option<Urgency>,
 ) {
+    try_add_changelog_entry(tree, path, summary, maintainer, timestamp, urgency).unwrap()
+}
+
+pub(crate) fn try_add_changelog_entry(
+    tree: &dyn MutableTree,
+    path: &Path,
+    summary: &[&str],
+    maintainer: Option<&(String, String)>,
+    timestamp: Option<chrono::DateTime<chrono::FixedOffset>>,
+    urgency: Option<Urgency>,
+) -> Result<(), codemod::Error> {
     let maintainer = if let Some(maintainer) = maintainer {
         Some(maintainer.clone())
     } else {
         debian_changelog::get_maintainer()
     };
     // TODO(jelmer): This logic should ideally be in python-debian.
-    let f = tree.get_file(path).unwrap();
+    let f = tree
+        .get_file(path)
+        .map_err(|e| codemod::Error::Other(format!("Failed to read changelog: {}", e)))?;
 
-    let mut cl = ChangeLog::read_relaxed(f).unwrap();
+    let mut cl = ChangeLog::read_relaxed(f)?;
 
     let summary = vec![format!("* {}", summary[0])]
         .into_iter()
@@ -100,13 +113,15 @@ pub fn add_changelog_entry(
             .map(|l| l.as_str())
             .collect::<Vec<_>>()
             .as_slice(),
-        maintainer.unwrap(),
+        maintainer.ok_or_else(|| {
+            codemod::Error::Other("Unable to determine the maintainer".to_string())
+        })?,
         timestamp,
         urgency,
     )
-    .unwrap();
+    .map_err(|e| codemod::Error::Other(format!("Failed to add changelog entry: {}", e)))?;
     tree.put_file_bytes_non_atomic(path, cl.to_string().as_bytes())
-        .unwrap();
+        .map_err(|e| codemod::Error::Other(format!("Failed to write changelog: {}", e)))
 }
 
 /// Check if a directory is a debcargo package.
@@ -369,6 +384,21 @@ mod tests {
         let branch =
             create_branch_convenience_as_generic(&url, None, &ControlDirFormat::default()).unwrap();
         branch.controldir().open_workingtree().unwrap()
+    }
+
+    #[test]
+    fn test_missing_changelog() {
+        let td = tempfile::tempdir().unwrap();
+        let tree = make_branch_and_tree(td.path());
+        assert!(try_add_changelog_entry(
+            &tree,
+            Path::new("debian/changelog"),
+            &["Add a foo"],
+            Some(&("Jane Example".to_string(), "jane@example.com".to_string())),
+            None,
+            None,
+        )
+        .is_err());
     }
 
     #[test]
