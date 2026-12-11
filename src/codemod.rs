@@ -354,17 +354,22 @@ pub fn script_runner(
 
     if commit_pending {
         let description = result.description.as_deref().unwrap();
+        let message = result
+            .commit_message
+            .as_deref()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or(description);
         local_tree
             .smart_add(&[local_tree.abspath(subpath).unwrap().as_path()])
             .unwrap();
-        if description.trim().is_empty() && local_tree.has_changes().unwrap() {
+        if message.trim().is_empty() && local_tree.has_changes().unwrap() {
             return Err(Error::Other(
                 "Script left changes but gave no description to commit them with".to_string(),
             ));
         }
         let mut builder = local_tree
             .build_commit()
-            .message(description)
+            .message(message)
             .allow_pointless(false);
         if let Some(committer) = committer {
             builder = builder.committer(committer);
@@ -496,7 +501,9 @@ mod command_result_tests {
 
 #[cfg(test)]
 mod script_runner_tests {
+    use breezyshim::branch::Branch;
     use breezyshim::controldir::create_standalone_workingtree;
+    use breezyshim::repository::Repository;
     use breezyshim::testing::TestEnv;
     use breezyshim::tree::MutableTree;
     use breezyshim::WorkingTree;
@@ -569,7 +576,7 @@ echo Did a thing
             &script_path,
             r#"#!/bin/sh
 echo foo > bar
-echo '{"description": "Did a thing", "code": "success"}' > $SVP_RESULT
+echo '{"description": "Did a thing", "commit-message": "Fix a typo", "code": "success"}' > $SVP_RESULT
 "#,
         )
         .unwrap();
@@ -597,6 +604,9 @@ echo '{"description": "Did a thing", "code": "success"}' > $SVP_RESULT
         assert_eq!(result.old_revision, old_revid);
         assert_eq!(result.new_revision, tree.last_revision().unwrap());
         assert_eq!(result.description.as_deref().unwrap(), "Did a thing");
+        let repository = tree.branch().repository();
+        let revision = repository.get_revision(&result.new_revision).unwrap();
+        assert_eq!(revision.message, "Fix a typo");
 
         std::mem::drop(td);
     }
@@ -688,6 +698,28 @@ echo foo > bar
             "Script left changes but gave no description to commit them with"
         );
         assert_eq!(tree.last_revision().unwrap(), old_revid);
+
+        std::fs::write(
+            &script_path,
+            r#"#!/bin/sh
+echo '{"code": "success", "commit-message": "Fix a typo"}' > $SVP_RESULT
+"#,
+        )
+        .unwrap();
+        let result = super::script_runner(
+            &tree,
+            &[script_path_str],
+            std::path::Path::new(""),
+            crate::CommitPending::Auto,
+            None,
+            Some("Joe Example <joe@example.com>"),
+            None,
+            std::process::Stdio::null(),
+        )
+        .unwrap();
+        let repository = tree.branch().repository();
+        let revision = repository.get_revision(&result.new_revision).unwrap();
+        assert_eq!(revision.message, "Fix a typo");
 
         std::mem::drop(td);
     }
