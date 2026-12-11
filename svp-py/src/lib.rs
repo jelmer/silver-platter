@@ -1491,7 +1491,7 @@ impl Workspace {
         self.0.refreshed()
     }
 
-    fn result_branches(&self) -> Vec<(String, Option<RevisionId>, Option<RevisionId>)> {
+    fn result_branches(&self) -> Vec<(Option<String>, Option<RevisionId>, Option<RevisionId>)> {
         self.0.changed_branches()
     }
 

@@ -102,7 +102,7 @@ class Workspace:
 
     def result_branches(
         self,
-    ) -> Sequence[tuple[str, bytes | None, bytes | None]]:
+    ) -> Sequence[tuple[str | None, bytes | None, bytes | None]]:
         """Return the result branches.
 
         Returns:
