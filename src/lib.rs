@@ -181,7 +181,10 @@ pub trait CodemodResult {
 
     /// Returns the context as a Tera context
     fn tera_context(&self) -> tera::Context {
-        tera::Context::from_value(self.context()).unwrap()
+        match self.context() {
+            serde_json::Value::Null => tera::Context::new(),
+            context => tera::Context::from_value(context).unwrap(),
+        }
     }
 }
 
