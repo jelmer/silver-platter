@@ -118,7 +118,7 @@ pub fn apply_and_publish(
         resume_branch = None;
     }
 
-    let existing_proposal = if existing_proposals.len() > 1 {
+    if existing_proposals.len() > 1 {
         warn!(
             "Multiple open merge proposals for branch at {}: {:?}",
             resume_branch.as_ref().unwrap().get_user_url(),
@@ -127,12 +127,11 @@ pub fn apply_and_publish(
                 .map(|mp| mp.url().unwrap())
                 .collect::<Vec<_>>()
         );
-        let existing_proposal = existing_proposals.into_iter().next().unwrap();
+    }
+    let existing_proposal = existing_proposals.into_iter().next();
+    if let Some(ref existing_proposal) = existing_proposal {
         info!("Updating {}", existing_proposal.url().unwrap());
-        Some(existing_proposal)
-    } else {
-        None
-    };
+    }
 
     let subpath = std::path::Path::new("");
 
