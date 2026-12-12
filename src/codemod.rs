@@ -430,6 +430,7 @@ mod command_result_tests {
 
         // Should return default (null) when context is None
         assert_eq!(result.context(), serde_json::Value::Null);
+        assert_eq!(result.tera_context(), tera::Context::new());
     }
 
     #[test]
