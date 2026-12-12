@@ -271,6 +271,28 @@ fn resolved_branch_name(
         .or_else(|| params.get("branch").map(|s| unescape_utf8(s)))
 }
 
+/// Work out where to open a branch for a URL whose segment parameters were split off.
+///
+/// Returns the URL for the transport and the branch name to open. Without an
+/// explicit name, a Git `ref` parameter stays on the transport URL, where Breezy's
+/// Git support reads it, as `Branch.open` does.
+fn branch_location(
+    url: &url::Url,
+    explicit: Option<&str>,
+    params: &std::collections::HashMap<String, String>,
+) -> (url::Url, Option<String>) {
+    match (explicit, params.get("ref")) {
+        (None, Some(git_ref)) => (
+            join_segment_parameters(
+                url,
+                std::collections::HashMap::from([("ref".to_string(), git_ref.clone())]),
+            ),
+            None,
+        ),
+        _ => (url.clone(), resolved_branch_name(explicit, params)),
+    }
+}
+
 /// Open a branch from a URL.
 pub fn open_branch(
     url: &url::Url,
@@ -280,9 +302,9 @@ pub fn open_branch(
 ) -> Result<GenericBranch, BranchOpenError> {
     let (url, params) = try_split_segment_parameters(url)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
-    let name = resolved_branch_name(name, &params);
+    let (transport_url, name) = branch_location(&url, name, &params);
 
-    let transport = get_transport(&url, possible_transports)
+    let transport = get_transport(&transport_url, possible_transports)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
     let dir = open_from_transport(&transport, probers)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
@@ -303,9 +325,9 @@ pub fn open_branch_containing(
 ) -> Result<(GenericBranch, String), BranchOpenError> {
     let (url, params) = try_split_segment_parameters(url)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
-    let name = resolved_branch_name(name, &params);
+    let (transport_url, name) = branch_location(&url, name, &params);
 
-    let transport = match get_transport(&url, possible_transports) {
+    let transport = match get_transport(&transport_url, possible_transports) {
         Ok(transport) => transport,
         Err(e) => return Err(BranchOpenError::from_err(url.clone(), &e)),
     };
@@ -374,6 +396,52 @@ mod tests {
         // Test no branch param
         let empty = HashMap::new();
         assert_eq!(resolved_branch_name(None, &empty), None);
+    }
+
+    #[test]
+    #[serial_test::serial]
+    fn test_open_branch_git_ref() {
+        use breezyshim::WorkingTree;
+        let _test_env = breezyshim::testing::TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let tree = breezyshim::controldir::create_standalone_workingtree(td.path(), "git").unwrap();
+        let first = tree
+            .build_commit()
+            .message("first")
+            .allow_pointless(true)
+            .commit()
+            .unwrap();
+        tree.branch()
+            .controldir()
+            .create_branch(Some("feature"))
+            .unwrap()
+            .generate_revision_history(&first)
+            .unwrap();
+        let second = tree
+            .build_commit()
+            .message("second")
+            .allow_pointless(true)
+            .commit()
+            .unwrap();
+
+        let url = Url::from_directory_path(td.path()).unwrap();
+        let ref_url = Url::parse(&format!(
+            "{},ref=refs%2Fheads%2Ffeature",
+            url.as_str().trim_end_matches('/')
+        ))
+        .unwrap();
+
+        let branch = open_branch(&ref_url, None, None, None).unwrap();
+        assert_eq!(branch.name().as_deref(), Some("feature"));
+        assert_eq!(branch.last_revision(), first);
+
+        let (branch, subpath) = open_branch_containing(&ref_url, None, None, None).unwrap();
+        assert_eq!(branch.name().as_deref(), Some("feature"));
+        assert_eq!(subpath, "");
+
+        // An explicit name still wins over the ref.
+        let branch = open_branch(&ref_url, None, None, Some("master")).unwrap();
+        assert_eq!(branch.last_revision(), second);
     }
 
     #[test]
