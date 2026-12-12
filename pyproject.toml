@@ -7,7 +7,7 @@ name = "silver-platter"
 authors = [{name = "Jelmer Vernooij", email = "jelmer@jelmer.uk"}]
 description = "Large scale VCS change management"
 readme = "README.python.md"
-license = "GPL-3.0-or-later"
+license = "GPL-2.0-or-later"
 keywords = ["git bzr vcs github gitlab launchpad"]
 classifiers = [
     "Development Status :: 3 - Alpha",
