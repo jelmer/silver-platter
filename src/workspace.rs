@@ -538,9 +538,12 @@ impl Workspace {
         &self.additional_colocated_branches
     }
 
-    /// Return the branches that have changed
+    /// Return the main branch and the additional colocated branches, changed or not
     ///
-    /// The name is `None` for a main branch without one, such as a git `HEAD` at a tag.
+    /// Each entry is `(name, revision at the main location, revision in the workspace)`.
+    /// The first entry is the main branch. Its name is `None` when its ref is outside
+    /// `refs/heads/`, such as a tag, and `""` for a bzr branch, a detached git `HEAD`, or
+    /// when the workspace has no main branch.
     pub fn changed_branches(
         &self,
     ) -> Vec<(Option<String>, Option<RevisionId>, Option<RevisionId>)> {
