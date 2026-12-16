@@ -2,10 +2,9 @@
 use breezyshim::branch::GenericBranch;
 use breezyshim::controldir::{open_containing_from_transport, open_from_transport};
 use breezyshim::error::Error as BrzError;
-use breezyshim::urlutils::{escape_utf8, unescape_utf8};
+use breezyshim::urlutils::escape_utf8;
 use breezyshim::{
-    get_transport, join_segment_parameters, split_segment_parameters, try_split_segment_parameters,
-    Branch, Transport,
+    get_transport, join_segment_parameters, split_segment_parameters, Branch, Transport,
 };
 
 #[derive(Debug)]
@@ -258,36 +257,22 @@ impl BranchOpenError {
     }
 }
 
-/// Resolve which branch name to open.
-///
-/// An explicit name always takes priority; otherwise falls back to the
-/// URL's own "branch" segment parameter, unescaped.
-fn resolved_branch_name(
-    explicit: Option<&str>,
-    params: &std::collections::HashMap<String, String>,
-) -> Option<String> {
-    explicit
-        .map(|s| s.to_string())
-        .or_else(|| params.get("branch").map(|s| unescape_utf8(s)))
-}
-
 /// Open a branch from a URL.
+///
+/// Without `name`, Breezy opens the branch named by the URL's `branch` or
+/// `ref` segment parameter, if any.
 pub fn open_branch(
     url: &url::Url,
     possible_transports: Option<&mut Vec<Transport>>,
     probers: Option<&[&dyn breezyshim::controldir::PyProber]>,
     name: Option<&str>,
 ) -> Result<GenericBranch, BranchOpenError> {
-    let (url, params) = try_split_segment_parameters(url)
-        .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
-    let name = resolved_branch_name(name, &params);
-
-    let transport = get_transport(&url, possible_transports)
+    let transport = get_transport(url, possible_transports)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
     let dir = open_from_transport(&transport, probers)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
 
-    dir.open_branch(name.as_deref())
+    dir.open_branch(name)
         .map(|branch| *branch)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))
 }
@@ -301,11 +286,7 @@ pub fn open_branch_containing(
     probers: Option<&[&dyn breezyshim::controldir::PyProber]>,
     name: Option<&str>,
 ) -> Result<(GenericBranch, String), BranchOpenError> {
-    let (url, params) = try_split_segment_parameters(url)
-        .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
-    let name = resolved_branch_name(name, &params);
-
-    let transport = match get_transport(&url, possible_transports) {
+    let transport = match get_transport(url, possible_transports) {
         Ok(transport) => transport,
         Err(e) => return Err(BranchOpenError::from_err(url.clone(), &e)),
     };
@@ -318,7 +299,7 @@ pub fn open_branch_containing(
         })?;
 
     let branch = dir
-        .open_branch(name.as_deref())
+        .open_branch(name)
         .map_err(|e| BranchOpenError::from_err(url.clone(), &e))?;
     Ok((*branch, subpath))
 }
@@ -343,37 +324,39 @@ pub fn full_branch_url(branch: &dyn Branch) -> url::Url {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::collections::HashMap;
     use url::Url;
 
     #[test]
-    fn test_resolved_branch_name() {
-        let mut params = HashMap::new();
-        params.insert("branch".to_string(), "lintian-fixes/main".to_string());
+    #[serial_test::serial]
+    fn test_open_branch_segment_parameters() {
+        use breezyshim::WorkingTree;
+        let _test_env = breezyshim::testing::TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let tree = breezyshim::controldir::create_standalone_workingtree(td.path(), "git").unwrap();
+        let revid = tree.build_commit().message("x").commit().unwrap();
+        for name in ["feature", "lintian-fixes/main"] {
+            let branch = tree.controldir().create_branch(Some(name)).unwrap();
+            branch.generate_revision_history(&revid).unwrap();
+        }
+        let base = Url::from_directory_path(td.path()).unwrap();
+        let open = |params: &str, name: Option<&str>| {
+            let url = Url::parse(&format!("{}{}", base, params)).unwrap();
+            open_branch(&url, None, None, name).unwrap().name()
+        };
 
-        // Test branch param
         assert_eq!(
-            resolved_branch_name(None, &params).as_deref(),
+            open(",ref=refs%2Fheads%2Ffeature", None).as_deref(),
+            Some("feature")
+        );
+        assert_eq!(
+            open(",branch=lintian-fixes%2Fmain", None).as_deref(),
             Some("lintian-fixes/main")
         );
-
-        // Test escaped branch param
-        let mut escaped = HashMap::new();
-        escaped.insert("branch".to_string(), "debian%2Fa%2Cb".to_string());
         assert_eq!(
-            resolved_branch_name(None, &escaped).as_deref(),
-            Some("debian/a,b")
+            open(",branch=lintian-fixes%2Fmain", Some("feature")).as_deref(),
+            Some("feature")
         );
-
-        // Test explicit override
-        assert_eq!(
-            resolved_branch_name(Some("other"), &params).as_deref(),
-            Some("other")
-        );
-
-        // Test no branch param
-        let empty = HashMap::new();
-        assert_eq!(resolved_branch_name(None, &empty), None);
+        assert_eq!(open("", None).as_deref(), Some("master"));
     }
 
     #[test]
