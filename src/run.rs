@@ -6,7 +6,7 @@ use crate::publish::{
 use crate::vcs::{open_branch, BranchOpenError};
 use crate::workspace::Workspace;
 use crate::Mode;
-use breezyshim::branch::{Branch, GenericBranch};
+use breezyshim::branch::GenericBranch;
 use breezyshim::error::Error as BrzError;
 use breezyshim::forge::{get_forge, Forge, MergeProposal};
 use breezyshim::tree::WorkingTree;
@@ -445,6 +445,29 @@ impl<'a> ApplyAndPublishBuilder<'a> {
     }
 }
 
+/// Return the open merge proposal to update, if there is one.
+///
+/// # Panics
+/// If there is more than one open merge proposal for the branch.
+pub(crate) fn existing_proposal_to_update(
+    existing_proposals: Vec<MergeProposal>,
+) -> Option<MergeProposal> {
+    if existing_proposals.len() > 1 {
+        panic!(
+            "Multiple open merge proposals for the branch: {:?}",
+            existing_proposals
+                .iter()
+                .map(|mp| mp.url().unwrap())
+                .collect::<Vec<_>>()
+        );
+    }
+    let existing_proposal = existing_proposals.into_iter().next();
+    if let Some(ref existing_proposal) = existing_proposal {
+        info!("Updating {}", existing_proposal.url().unwrap());
+    }
+    existing_proposal
+}
+
 /// Apply a codemod script and publish the changes as a merge proposal.
 pub fn apply_and_publish(
     url: &Url,
@@ -488,22 +511,7 @@ pub fn apply_and_publish(
         resume_branch = None;
     }
 
-    // Get existing proposal
-    let existing_proposal = if existing_proposals.len() > 1 {
-        warn!(
-            "Multiple open merge proposals for branch at {}: {:?}",
-            resume_branch.as_ref().unwrap().get_user_url(),
-            existing_proposals
-                .iter()
-                .map(|mp| mp.url().unwrap())
-                .collect::<Vec<_>>()
-        );
-        let existing_proposal = existing_proposals.into_iter().next().unwrap();
-        info!("Updating {}", existing_proposal.url().unwrap());
-        Some(existing_proposal)
-    } else {
-        None
-    };
+    let existing_proposal = existing_proposal_to_update(existing_proposals);
 
     // Step 3: Build workspace
     let ws = match build_workspace(main_branch, resume_branch) {
@@ -593,6 +601,7 @@ pub fn apply_and_publish(
 mod tests {
     use super::*;
     use crate::CommitPending;
+    use breezyshim::branch::Branch;
     use breezyshim::controldir::{create_standalone_workingtree, ControlDirFormat};
     use breezyshim::testing::TestEnv;
     use breezyshim::tree::MutableTree;
@@ -600,6 +609,39 @@ mod tests {
     use serial_test::serial;
     use std::path::Path;
     use tempfile::tempdir;
+
+    #[test]
+    fn test_existing_proposal_to_update() {
+        use pyo3::prelude::*;
+        breezyshim::init();
+        let proposals = |urls: &[&str]| -> Vec<MergeProposal> {
+            Python::attach(|py| {
+                let m = PyModule::from_code(
+                    py,
+                    c"class Proposal:\n    def __init__(self, url):\n        self.url = url\n",
+                    c"proposal.py",
+                    c"proposal",
+                )
+                .unwrap();
+                urls.iter()
+                    .map(|url| {
+                        MergeProposal::from(
+                            m.getattr("Proposal")
+                                .unwrap()
+                                .call1((*url,))
+                                .unwrap()
+                                .unbind(),
+                        )
+                    })
+                    .collect()
+            })
+        };
+        assert!(existing_proposal_to_update(proposals(&[])).is_none());
+        let mp = existing_proposal_to_update(proposals(&["https://example.com/mp/1"])).unwrap();
+        assert_eq!(mp.url().unwrap().as_str(), "https://example.com/mp/1");
+        let two = proposals(&["https://example.com/mp/1", "https://example.com/mp/2"]);
+        assert!(std::panic::catch_unwind(|| existing_proposal_to_update(two)).is_err());
+    }
 
     // Helper that creates a simple test script file
     fn create_test_script(dir_path: &Path, script_name: &str, content: &str) -> std::path::PathBuf {

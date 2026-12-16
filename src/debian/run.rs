@@ -6,7 +6,7 @@ use crate::publish::{
 use crate::vcs::{open_branch, BranchOpenError};
 use crate::workspace::Workspace;
 use crate::Mode;
-use breezyshim::branch::{Branch, GenericBranch};
+use breezyshim::branch::GenericBranch;
 use breezyshim::error::Error as BrzError;
 use breezyshim::forge::{get_forge, Forge, MergeProposal};
 use breezyshim::tree::WorkingTree;
@@ -118,21 +118,7 @@ pub fn apply_and_publish(
         resume_branch = None;
     }
 
-    let existing_proposal = if existing_proposals.len() > 1 {
-        warn!(
-            "Multiple open merge proposals for branch at {}: {:?}",
-            resume_branch.as_ref().unwrap().get_user_url(),
-            existing_proposals
-                .iter()
-                .map(|mp| mp.url().unwrap())
-                .collect::<Vec<_>>()
-        );
-        let existing_proposal = existing_proposals.into_iter().next().unwrap();
-        info!("Updating {}", existing_proposal.url().unwrap());
-        Some(existing_proposal)
-    } else {
-        None
-    };
+    let existing_proposal = crate::run::existing_proposal_to_update(existing_proposals);
 
     let subpath = std::path::Path::new("");
 
