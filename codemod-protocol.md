@@ -19,7 +19,7 @@ Silver-Platter runs your codemod in a clean VCS checkout. You can:
 - **Just make changes** - Silver-Platter will auto-commit with a reasonable message
 - **Make no changes** - Exit successfully to indicate no changes were needed
 
-By default, uncommitted changes are discarded (with a warning). Use `--autocommit` to have Silver-Platter commit them automatically.
+By default, uncommitted changes are committed only if your codemod made no commits itself. Use `--commit-pending=yes` to have Silver-Platter always commit them.
 
 ## Configuration Options
 
@@ -34,7 +34,7 @@ These can be specified via command-line flags or in a recipe file:
 | `resume` | Whether the command supports resuming | `false` |
 | `mode` | How to publish changes: `push`, `attempt-push`, `propose` | `attempt-push` |
 | `propose-threshold` | Minimum change value before creating proposals | None |
-| `autocommit` | Auto-commit uncommitted changes | `true` |
+| `commit-pending` | Whether to commit uncommitted changes: `yes`, `no` or `auto` (`true` or `false` in a recipe) | `auto` |
 | `target-branch-url` | Override target branch URL | Base URL |
 
 ## Exit Codes
@@ -59,7 +59,7 @@ If resuming is not supported, previous changes are discarded and may be recreate
 ### Always Set
 
 | Variable | Description | Example |
-|----------|-------------|---------||
+|----------|-------------|---------|
 | `SVP_API` | Silver-Platter API version | `1` |
 | `SVP_RESULT` | Path where your codemod should write result JSON | `/tmp/svp-result.json` |
 
@@ -78,11 +78,10 @@ Write a JSON file to the path specified in `SVP_RESULT` with these fields:
 
 | Field | Type | Description |
 |-------|------|-------------|
-| `code` | string | Result code (see below) |
+| `result_code` | string | Result code (see below), not needed if changes were made |
 
 ### Result Codes
 
-- `success` - Changes were successfully made
 - `nothing-to-do` - No changes were needed
 - Other values indicate specific error types
 
@@ -102,7 +101,6 @@ Write a JSON file to the path specified in `SVP_RESULT` with these fields:
 
 ```json
 {
-  "code": "success",
   "description": "Updated 5 deprecated API calls",
   "value": 50,
   "tags": ["api-migration", "automated"],
@@ -157,7 +155,6 @@ done
 if [ $CHANGED_COUNT -gt 0 ]; then
     cat > "$SVP_RESULT" <<EOF
 {
-  "code": "success",
   "description": "Updated $CHANGED_COUNT files to use new API",
   "value": $((CHANGED_COUNT * 10)),
   "context": {
@@ -174,7 +171,7 @@ Affected files: $CHANGED_COUNT"
 else
     cat > "$SVP_RESULT" <<EOF
 {
-  "code": "nothing-to-do",
+  "result_code": "nothing-to-do",
   "description": "No deprecated API calls found"
 }
 EOF
