@@ -40,7 +40,7 @@ cargo install --path .
 
 - Rust toolchain (install via [rustup](https://rustup.rs/))
 - Git and/or Bazaar (depending on repositories you work with)
-- Python 3.9+ (for the Python bindings, optional)
+- Python 3.11+ (for the Python bindings, optional)
 
 ## Getting Started
 
