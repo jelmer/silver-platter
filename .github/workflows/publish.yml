@@ -30,7 +30,14 @@ jobs:
       - name: Publish svp-client
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-        run: cargo publish -p svp-client
+        run: |
+          pkgid=$(cargo pkgid -p svp-client)
+          version=${pkgid##*[#@]}
+          if cargo info --registry crates-io "svp-client@$version"; then
+            echo "svp-client $version is already on crates.io, skipping"
+          else
+            cargo publish -p svp-client
+          fi
 
       - name: Publish silver-platter
         env:
