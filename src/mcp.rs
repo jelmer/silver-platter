@@ -192,7 +192,7 @@ impl SvpMcpServer {
         };
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(text),
+            rmcp::model::ContentBlock::text(text),
         ]))
     }
 
@@ -283,11 +283,14 @@ impl SvpMcpServer {
 
         if retcode == 0 {
             Ok(rmcp::model::CallToolResult::success(vec![
-                rmcp::model::Content::text("Changes applied and published successfully."),
+                rmcp::model::ContentBlock::text("Changes applied and published successfully."),
             ]))
         } else {
             Ok(rmcp::model::CallToolResult::error(vec![
-                rmcp::model::Content::text(format!("Command failed with exit code {}", retcode)),
+                rmcp::model::ContentBlock::text(format!(
+                    "Command failed with exit code {}",
+                    retcode
+                )),
             ]))
         }
     }
@@ -350,7 +353,7 @@ impl SvpMcpServer {
         }
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(info.join("\n")),
+            rmcp::model::ContentBlock::text(info.join("\n")),
         ]))
     }
 
@@ -411,7 +414,7 @@ impl SvpMcpServer {
         }
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(lines.join("\n")),
+            rmcp::model::ContentBlock::text(lines.join("\n")),
         ]))
     }
 
@@ -505,7 +508,7 @@ impl SvpMcpServer {
         info.push(format!("New revision: {}", result.new_revision));
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(info.join("\n")),
+            rmcp::model::ContentBlock::text(info.join("\n")),
         ]))
     }
 
@@ -625,7 +628,7 @@ impl SvpMcpServer {
         }
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(lines.join("\n")),
+            rmcp::model::ContentBlock::text(lines.join("\n")),
         ]))
     }
 
@@ -710,7 +713,7 @@ impl SvpMcpServer {
         }
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(lines.join("\n")),
+            rmcp::model::ContentBlock::text(lines.join("\n")),
         ]))
     }
 
@@ -779,7 +782,7 @@ impl SvpMcpServer {
         })?;
 
         Ok(rmcp::model::CallToolResult::success(vec![
-            rmcp::model::Content::text(format!("Proposal {} closed.", url)),
+            rmcp::model::ContentBlock::text(format!("Proposal {} closed.", url)),
         ]))
     }
 }
