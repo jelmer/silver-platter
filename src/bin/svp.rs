@@ -272,7 +272,7 @@ fn run(args: &RunArgs) -> i32 {
     let mode = if let Some(mode) = args.mode {
         mode
     } else if let Some(recipe) = &recipe {
-        recipe.mode.unwrap()
+        recipe.mode.unwrap_or_default()
     } else {
         silver_platter::Mode::Propose
     };
