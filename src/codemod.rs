@@ -227,6 +227,29 @@ impl std::fmt::Display for DetailedFailure {
     }
 }
 
+/// Read the details that a failed script left in its result file, if any.
+///
+/// A script can report success and still fail later on, e.g. when it wraps
+/// another codemod. Such a result says nothing about the failure.
+pub(crate) fn read_failure<T: serde::de::DeserializeOwned>(
+    path: &std::path::Path,
+) -> Result<Option<T>, serde_json::Error> {
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(e) => {
+            log::warn!("Unable to read result of failed script: {}", e);
+            return Ok(None);
+        }
+    };
+    let result: serde_json::Value = serde_json::from_str(&text)?;
+    if result.is_object() && result.get("result_code").is_none() {
+        log::warn!("Script reported success, but failed; ignoring its result");
+        return Ok(None);
+    }
+    serde_json::from_str(&text).map(Some)
+}
+
 /// Run a script in a tree and commit the result.
 ///
 /// This ignores newly added files.
@@ -297,15 +320,9 @@ pub fn script_runner(
     };
 
     if !ret.status.success() {
-        return Err(match std::fs::read_to_string(&result_path) {
-            Ok(result) => {
-                let result: DetailedFailure = serde_json::from_str(&result)?;
-                Error::Detailed(result)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Error::ExitCode(ret.status.code().unwrap_or(1))
-            }
-            Err(_) => Error::ExitCode(ret.status.code().unwrap_or(1)),
+        return Err(match read_failure(&result_path)? {
+            Some(failure) => Error::Detailed(failure),
+            None => Error::ExitCode(ret.status.code().unwrap_or(1)),
         });
     }
 
@@ -767,5 +784,61 @@ echo Did a thing
         assert!(matches!(err, super::Error::ScriptMadeNoChanges));
 
         std::mem::drop(td);
+    }
+
+    #[test]
+    fn test_read_failure() {
+        let td = tempfile::tempdir().unwrap();
+        let path = td.path().join("result.json");
+        let read = || super::read_failure::<super::DetailedFailure>(&path);
+
+        assert_eq!(read().unwrap(), None);
+
+        std::fs::write(&path, r#"{"result_code": "foo", "description": "bar"}"#).unwrap();
+        assert_eq!(
+            read().unwrap(),
+            Some(super::DetailedFailure {
+                result_code: "foo".to_string(),
+                description: Some("bar".to_string()),
+                stage: None,
+                details: None,
+            })
+        );
+
+        std::fs::write(&path, r#"{"result_code": 1}"#).unwrap();
+        assert!(read().is_err());
+        std::fs::write(&path, "{").unwrap();
+        assert!(read().is_err());
+    }
+
+    #[test]
+    #[serial]
+    fn test_failure_after_success_result() {
+        let _test_env = TestEnv::new();
+        let td = tempfile::tempdir().unwrap();
+        let tree = create_standalone_workingtree(&td.path().join("t"), "git").unwrap();
+        tree.build_commit()
+            .message("initial")
+            .allow_pointless(true)
+            .commit()
+            .unwrap();
+
+        let err = super::script_runner(
+            &tree,
+            &[
+                "sh",
+                "-c",
+                r#"echo '{"description": "Did it", "value": 10}' > $SVP_RESULT; exit 3"#,
+            ],
+            std::path::Path::new(""),
+            crate::CommitPending::Auto,
+            None,
+            Some("Joe Example <joe@example.com>"),
+            None,
+            std::process::Stdio::null(),
+        )
+        .unwrap_err();
+
+        assert!(matches!(err, super::Error::ExitCode(3)), "{err:?}");
     }
 }

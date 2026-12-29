@@ -297,15 +297,9 @@ pub fn script_runner(
     };
 
     if !ret.status.success() {
-        return Err(match std::fs::read_to_string(&result_path) {
-            Ok(result) => {
-                let result: DetailedFailure = serde_json::from_str(&result)?;
-                Error::Detailed(result)
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                Error::ExitCode(ret.status.code().unwrap_or(1))
-            }
-            Err(_) => Error::ExitCode(ret.status.code().unwrap_or(1)),
+        return Err(match crate::codemod::read_failure(&result_path)? {
+            Some(failure) => Error::Detailed(failure),
+            None => Error::ExitCode(ret.status.code().unwrap_or(1)),
         });
     }
 
