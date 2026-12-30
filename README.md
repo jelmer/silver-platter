@@ -348,5 +348,5 @@ feel free to [file issues](https://github.com/jelmer/silver-platter/issues/new) 
 
 ## License
 
-Silver-Platter is licensed under the GNU General Public License v3.0 or later.
+Silver-Platter is licensed under the GNU General Public License v2.0 or later.
 See [LICENSE](LICENSE) for details.
