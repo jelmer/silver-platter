@@ -115,7 +115,7 @@ struct RunArgs {
 
     /// Commit pending changes after script
     /// One of: ["yes", "no", "auto"]
-    #[arg(long, default_value = "auto")]
+    #[arg(long)]
     commit_pending: Option<silver_platter::CommitPending>,
 
     /// Command to verify changes
