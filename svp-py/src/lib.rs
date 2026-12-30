@@ -1492,7 +1492,7 @@ impl Workspace {
     }
 
     fn result_branches(&self) -> Vec<(Option<String>, Option<RevisionId>, Option<RevisionId>)> {
-        self.0.changed_branches()
+        self.0.result_branches()
     }
 
     fn __enter__(slf: Bound<Self>) -> Bound<Self> {
