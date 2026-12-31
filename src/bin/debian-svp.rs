@@ -352,13 +352,7 @@ fn run(args: &RunArgs) -> i32 {
         silver_platter::Mode::Propose
     };
 
-    let mut refresh = args.refresh;
-
-    if let Some(ref recipe) = recipe {
-        if recipe.resume.is_some() {
-            refresh = true;
-        }
-    }
+    let refresh = args.refresh || recipe.as_ref().is_some_and(|r| r.starts_over());
 
     let recipe_ref = recipe.as_ref();
     let allow_create_proposal = |result: &CommandResult| -> bool {
