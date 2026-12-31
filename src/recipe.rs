@@ -266,6 +266,12 @@ impl Recipe {
         }
         Ok(recipe)
     }
+
+    /// Whether to discard the changes of a previous run, rather than
+    /// continue from them.
+    pub fn starts_over(&self) -> bool {
+        self.resume == Some(false)
+    }
 }
 
 #[cfg(test)]
@@ -360,6 +366,14 @@ merge-request:
         );
         assert_eq!(recipe.resume, Some(true));
         assert_eq!(recipe.commit_pending, crate::CommitPending::Yes);
+    }
+
+    #[test]
+    fn test_starts_over() {
+        let starts_over = |yaml: &str| serde_yaml::from_str::<Recipe>(yaml).unwrap().starts_over();
+        assert!(!starts_over("name: foo"));
+        assert!(!starts_over("resume: true"));
+        assert!(starts_over("resume: false"));
     }
 
     #[test]
