@@ -23,6 +23,7 @@ struct Failure {
     pub versions: HashMap<String, String>,
     pub description: String,
     pub transient: Option<bool>,
+    pub details: Option<serde_json::Value>,
 }
 
 impl std::fmt::Display for Failure {
@@ -129,6 +130,7 @@ pub fn report_nothing_to_do(
         versions,
         description: description.to_string(),
         transient: None,
+        details: None,
     })
     .unwrap();
     log::error!("{}", description);
@@ -147,11 +149,23 @@ pub fn report_fatal(
     hint: Option<&str>,
     transient: Option<bool>,
 ) -> ! {
+    report_failure(versions, code, description, hint, transient, None)
+}
+
+fn report_failure(
+    versions: HashMap<String, String>,
+    code: &str,
+    description: &str,
+    hint: Option<&str>,
+    transient: Option<bool>,
+    details: Option<serde_json::Value>,
+) -> ! {
     write_svp_failure(&Failure {
         result_code: code.to_string(),
         versions,
         description: description.to_string(),
         transient,
+        details,
     })
     .unwrap();
     log::error!("{}", description);
@@ -187,6 +201,7 @@ pub struct Reporter {
     target_branch_url: Option<url::Url>,
     commit_message: Option<String>,
     description: Option<String>,
+    failure_details: Option<serde_json::Value>,
 }
 
 impl Reporter {
@@ -197,6 +212,7 @@ impl Reporter {
             target_branch_url: None,
             commit_message: None,
             description: None,
+            failure_details: None,
         }
     }
 
@@ -223,6 +239,11 @@ impl Reporter {
     /// Set the description of the changes
     pub fn set_description(&mut self, description: String) {
         self.description = Some(description);
+    }
+
+    /// Set machine-readable details to include when reporting a fatal error
+    pub fn set_failure_details(&mut self, details: serde_json::Value) {
+        self.failure_details = Some(details);
     }
 
     /// Report success
@@ -276,13 +297,41 @@ impl Reporter {
         hint: Option<&str>,
         transient: Option<bool>,
     ) -> ! {
-        report_fatal(self.versions, code, description, hint, transient);
+        report_failure(
+            self.versions,
+            code,
+            description,
+            hint,
+            transient,
+            self.failure_details,
+        );
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_failure_json() {
+        let failure = Failure {
+            result_code: "missing-r-package".to_string(),
+            versions: HashMap::from([("foo".to_string(), "1.0".to_string())]),
+            description: "Missing R package: treeio".to_string(),
+            transient: Some(false),
+            details: Some(serde_json::json!({"package": "treeio"})),
+        };
+        assert_eq!(
+            serde_json::to_value(&failure).unwrap(),
+            serde_json::json!({
+                "result_code": "missing-r-package",
+                "versions": {"foo": "1.0"},
+                "description": "Missing R package: treeio",
+                "transient": false,
+                "details": {"package": "treeio"},
+            })
+        );
+    }
 
     #[test]
     fn test_success_json() {

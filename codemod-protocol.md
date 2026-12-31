@@ -91,6 +91,7 @@ Write a JSON file to the path specified in `SVP_RESULT` with these fields:
 |-------|------|-------------|
 | `transient` | boolean | Whether the error is temporary (e.g., network issue) |
 | `stage` | array | Stage names where the codemod failed |
+| `details` | object | Machine-readable details about the error |
 | `description` | string | One-line description of changes or error |
 | `value` | integer | Relative importance of changes (for prioritization) |
 | `tags` | array | Tags to apply to the change |
