@@ -231,6 +231,9 @@ pub fn script_runner(
     }
 
     env.insert("SVP_API".to_string(), "1".to_string());
+    if let Some(committer) = committer {
+        env.insert("COMMITTER".to_string(), committer.to_string());
+    }
 
     let debian_path = if control_files_in_root(local_tree, subpath) {
         subpath.to_owned()
@@ -256,6 +259,9 @@ pub fn script_runner(
             return Err(Error::Other(format!("Failed to read changelog: {}", e)));
         }
     };
+    if let Some(source_name) = source_name.as_ref() {
+        env.insert("DEB_SOURCE".to_string(), source_name.clone());
+    }
 
     let last_revision = local_tree.last_revision().unwrap();
 
@@ -549,7 +555,7 @@ bar (1.0-1) unstable; urgency=low (HIGH for new source format)
         tree.build_commit().message("initial").commit().unwrap();
         let result = super::script_runner(
             &tree,
-            &["sh", "-c", "echo foo > bar; echo Did a thing"],
+            &["sh", "-c", "echo foo > bar; echo $DEB_SOURCE, $COMMITTER"],
             std::path::Path::new(""),
             crate::CommitPending::Auto,
             None,
@@ -561,7 +567,7 @@ bar (1.0-1) unstable; urgency=low (HIGH for new source format)
         .unwrap();
 
         assert_eq!(result.source_name, "foo");
-        assert_eq!(result.description, "Did a thing\n");
+        assert_eq!(result.description, "foo, Joe Example <joe@example.com>\n");
     }
 
     #[test]
