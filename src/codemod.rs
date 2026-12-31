@@ -279,6 +279,9 @@ pub fn script_runner(
     }
 
     env.insert("SVP_API".to_string(), "1".to_string());
+    if let Some(committer) = committer {
+        env.insert("COMMITTER".to_string(), committer.to_string());
+    }
 
     let last_revision = local_tree.last_revision().unwrap();
 
@@ -593,7 +596,7 @@ echo Did a thing
         std::fs::write(
             &script_path,
             r#"#!/bin/sh
-echo foo > bar
+echo "$COMMITTER" > bar
 echo '{"description": "Did a thing", "commit-message": "Fix a typo", "code": "success"}' > $SVP_RESULT
 "#,
         )
@@ -622,6 +625,10 @@ echo '{"description": "Did a thing", "commit-message": "Fix a typo", "code": "su
         assert_eq!(result.old_revision, old_revid);
         assert_eq!(result.new_revision, tree.last_revision().unwrap());
         assert_eq!(result.description.as_deref().unwrap(), "Did a thing");
+        assert_eq!(
+            std::fs::read_to_string(d.join("bar")).unwrap(),
+            "Joe Example <joe@example.com>\n"
+        );
         let repository = tree.branch().repository();
         let revision = repository.get_revision(&result.new_revision).unwrap();
         assert_eq!(revision.message, "Fix a typo");

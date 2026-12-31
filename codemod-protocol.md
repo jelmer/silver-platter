@@ -125,7 +125,6 @@ Branches follow [DEP-14](https://dep-team.pages.debian.net/deps/dep14/) conventi
 |----------|-------------|--------|
 | `DEB_SOURCE` | Source package name | e.g., `nginx` |
 | `DEB_UPDATE_CHANGELOG` | Whether to update debian/changelog | `update`/`leave` |
-| `ALLOW_REFORMATTING` | Whether reformatting is allowed | `true`/`false` |
 
 ## Complete Example
 
