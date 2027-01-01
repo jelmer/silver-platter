@@ -17,13 +17,16 @@ pub struct ChangelogBehaviour {
     pub explanation: String,
 }
 
-#[derive(Debug, serde::Serialize)]
+#[derive(Debug, Default, serde::Serialize)]
 struct Failure {
     pub result_code: String,
     pub versions: HashMap<String, String>,
     pub description: String,
+    pub hint: Option<String>,
     pub transient: Option<bool>,
+    pub stage: Option<Vec<String>>,
     pub details: Option<serde_json::Value>,
+    pub context: Option<serde_json::Value>,
 }
 
 impl std::fmt::Display for Failure {
@@ -124,20 +127,13 @@ pub fn report_nothing_to_do(
     description: Option<&str>,
     hint: Option<&str>,
 ) -> ! {
-    let description = description.unwrap_or("Nothing to do");
-    write_svp_failure(&Failure {
+    report_failure(&Failure {
         result_code: "nothing-to-do".to_string(),
         versions,
-        description: description.to_string(),
-        transient: None,
-        details: None,
-    })
-    .unwrap();
-    log::error!("{}", description);
-    if let Some(hint) = hint {
-        log::info!("{}", hint);
-    }
-
+        description: description.unwrap_or("Nothing to do").to_string(),
+        hint: hint.map(|h| h.to_string()),
+        ..Default::default()
+    });
     std::process::exit(0);
 }
 
@@ -149,30 +145,16 @@ pub fn report_fatal(
     hint: Option<&str>,
     transient: Option<bool>,
 ) -> ! {
-    report_failure(versions, code, description, hint, transient, None)
+    Reporter::new(versions).report_fatal(code, description, hint, transient)
 }
 
-fn report_failure(
-    versions: HashMap<String, String>,
-    code: &str,
-    description: &str,
-    hint: Option<&str>,
-    transient: Option<bool>,
-    details: Option<serde_json::Value>,
-) -> ! {
-    write_svp_failure(&Failure {
-        result_code: code.to_string(),
-        versions,
-        description: description.to_string(),
-        transient,
-        details,
-    })
-    .unwrap();
-    log::error!("{}", description);
-    if let Some(hint) = hint {
+/// Write a failure to the SVP API, and log it
+fn report_failure(failure: &Failure) {
+    write_svp_failure(failure).unwrap();
+    log::error!("{}", failure.description);
+    if let Some(hint) = failure.hint.as_deref() {
         log::info!("{}", hint);
     }
-    std::process::exit(1);
 }
 
 /// Load the resume file if it exists
@@ -201,7 +183,9 @@ pub struct Reporter {
     target_branch_url: Option<url::Url>,
     commit_message: Option<String>,
     description: Option<String>,
+    failure_stage: Option<Vec<String>>,
     failure_details: Option<serde_json::Value>,
+    failure_context: Option<serde_json::Value>,
 }
 
 impl Reporter {
@@ -212,7 +196,9 @@ impl Reporter {
             target_branch_url: None,
             commit_message: None,
             description: None,
+            failure_stage: None,
             failure_details: None,
+            failure_context: None,
         }
     }
 
@@ -239,6 +225,16 @@ impl Reporter {
     /// Set the description of the changes
     pub fn set_description(&mut self, description: String) {
         self.description = Some(description);
+    }
+
+    /// Set the stage to include when reporting a fatal error
+    pub fn set_failure_stage(&mut self, stage: Vec<String>) {
+        self.failure_stage = Some(stage);
+    }
+
+    /// Set the context to include when reporting a fatal error
+    pub fn set_failure_context(&mut self, context: serde_json::Value) {
+        self.failure_context = Some(context);
     }
 
     /// Set machine-readable details to include when reporting a fatal error
@@ -297,14 +293,17 @@ impl Reporter {
         hint: Option<&str>,
         transient: Option<bool>,
     ) -> ! {
-        report_failure(
-            self.versions,
-            code,
-            description,
-            hint,
+        report_failure(&Failure {
+            result_code: code.to_string(),
+            versions: self.versions,
+            description: description.to_string(),
+            hint: hint.map(|h| h.to_string()),
             transient,
-            self.failure_details,
-        );
+            stage: self.failure_stage,
+            details: self.failure_details,
+            context: self.failure_context,
+        });
+        std::process::exit(1);
     }
 }
 
@@ -318,8 +317,11 @@ mod tests {
             result_code: "missing-r-package".to_string(),
             versions: HashMap::from([("foo".to_string(), "1.0".to_string())]),
             description: "Missing R package: treeio".to_string(),
+            hint: Some("Package treeio first".to_string()),
             transient: Some(false),
+            stage: Some(vec!["dist".to_string()]),
             details: Some(serde_json::json!({"package": "treeio"})),
+            context: Some(serde_json::json!({"upstream_version": "1.1"})),
         };
         assert_eq!(
             serde_json::to_value(&failure).unwrap(),
@@ -327,8 +329,11 @@ mod tests {
                 "result_code": "missing-r-package",
                 "versions": {"foo": "1.0"},
                 "description": "Missing R package: treeio",
+                "hint": "Package treeio first",
                 "transient": false,
+                "stage": ["dist"],
                 "details": {"package": "treeio"},
+                "context": {"upstream_version": "1.1"},
             })
         );
     }

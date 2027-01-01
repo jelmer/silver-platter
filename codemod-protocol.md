@@ -93,6 +93,7 @@ Write a JSON file to the path specified in `SVP_RESULT` with these fields:
 | `stage` | array | Stage names where the codemod failed |
 | `details` | object | Machine-readable details about the error |
 | `description` | string | One-line description of changes or error |
+| `hint` | string | Suggestion for how to resolve the error |
 | `value` | integer | Relative importance of changes (for prioritization) |
 | `tags` | array | Tags to apply to the change |
 | `context` | object | Custom data for template expansion |
