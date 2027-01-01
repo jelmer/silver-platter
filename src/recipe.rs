@@ -62,20 +62,23 @@ where
 
 impl MergeRequest {
     /// Render a commit message
-    pub fn render_commit_message(&self, context: &tera::Context) -> tera::Result<Option<String>> {
-        let mut tera = tera::Tera::default();
+    pub fn render_commit_message(
+        &self,
+        context: &tera::Context,
+    ) -> tera::TeraResult<Option<String>> {
+        let tera = tera::Tera::default();
         self.commit_message
             .as_ref()
-            .map(|m| tera.render_str(m, context))
+            .map(|m| tera.render_str(m, context, false))
             .transpose()
     }
 
     /// Render the title of the merge request
-    pub fn render_title(&self, context: &tera::Context) -> tera::Result<Option<String>> {
-        let mut tera = tera::Tera::default();
+    pub fn render_title(&self, context: &tera::Context) -> tera::TeraResult<Option<String>> {
+        let tera = tera::Tera::default();
         self.title
             .as_ref()
-            .map(|m| tera.render_str(m, context))
+            .map(|m| tera.render_str(m, context, false))
             .transpose()
     }
 
@@ -84,8 +87,8 @@ impl MergeRequest {
         &self,
         description_format: DescriptionFormat,
         context: &tera::Context,
-    ) -> tera::Result<Option<String>> {
-        let mut tera = tera::Tera::default();
+    ) -> tera::TeraResult<Option<String>> {
+        let tera = tera::Tera::default();
         let template = if let Some(template) = self.description.get(&Some(description_format)) {
             template
         } else if let Some(template) = self.description.get(&None) {
@@ -93,7 +96,7 @@ impl MergeRequest {
         } else {
             return Ok(None);
         };
-        Ok(Some(tera.render_str(template.as_str(), context)?))
+        Ok(Some(tera.render_str(template.as_str(), context, false)?))
     }
 }
 
@@ -454,6 +457,27 @@ merge-request:
             .render_description(DescriptionFormat::Html, &context)
             .unwrap();
         assert_eq!(html_desc, Some("Default: test-value".to_string()));
+    }
+
+    #[test]
+    fn test_merge_request_render_does_not_escape() {
+        let merge_request = MergeRequest {
+            commit_message: None,
+            title: Some("{{ fixes[0].summary }} ({{ count }})".to_string()),
+            propose_threshold: None,
+            auto_merge: None,
+            description: HashMap::new(),
+        };
+        let context = tera::Context::from_serialize(&serde_json::json!({
+            "fixes": [{"summary": "Use <b> & 'c'"}],
+            "count": 3,
+        }))
+        .unwrap();
+
+        assert_eq!(
+            merge_request.render_title(&context).unwrap(),
+            Some("Use <b> & 'c' (3)".to_string())
+        );
     }
 
     #[test]

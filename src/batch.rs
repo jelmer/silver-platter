@@ -7,7 +7,7 @@ use crate::publish::{Error as PublishError, PublishResult};
 use crate::recipe::Recipe;
 use crate::vcs::{open_branch, BranchOpenError};
 use crate::workspace::Workspace;
-use crate::Mode;
+use crate::{CodemodResult, Mode};
 use breezyshim::branch::{Branch, GenericBranch};
 use breezyshim::error::Error as BrzError;
 use breezyshim::tree::MutableTree;
@@ -256,13 +256,7 @@ impl Entry {
             Err(e) => return Err(Error::Script(e)),
         };
 
-        let tera_context: tera::Context = tera::Context::from_value(
-            result
-                .context
-                .clone()
-                .unwrap_or_else(|| serde_json::json!({})),
-        )
-        .unwrap();
+        let tera_context = result.tera_context();
 
         let target_branch_url = match result.target_branch_url {
             Some(url) => Some(url),
@@ -411,13 +405,7 @@ impl Entry {
             Err(e) => return Err(Error::Script(e)),
         };
 
-        let tera_context: tera::Context = tera::Context::from_value(
-            result
-                .context
-                .clone()
-                .unwrap_or_else(|| serde_json::json!({})),
-        )
-        .unwrap();
+        let tera_context = result.tera_context();
 
         let target_branch_url = match result.target_branch_url {
             Some(url) => Some(url),
