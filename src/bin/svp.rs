@@ -258,7 +258,7 @@ fn run(args: &RunArgs) -> i32 {
         recipe.command.as_ref().unwrap().argv()
     } else {
         error!("No command specified");
-        return 1;
+        return 2;
     };
 
     let branch = if let Some(branch) = args.branch.as_ref() {
@@ -670,10 +670,7 @@ fn main() -> Result<(), i32> {
             }
             Ok(())
         }
-        Commands::Run(args) => match run(args) {
-            0 => Ok(()),
-            e => Err(e),
-        },
+        Commands::Run(args) => std::process::exit(run(args)),
         Commands::Apply {
             command,
             diff,
