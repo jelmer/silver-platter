@@ -4,7 +4,7 @@
 
 use breezyshim::tree::WorkingTree as _;
 use rmcp::handler::server::router::tool::ToolRouter;
-use rmcp::model::{ServerCapabilities, ServerInfo};
+use rmcp::model::{ServerCapabilities, ServerConfig};
 use rmcp::schemars;
 use rmcp::tool;
 use rmcp::{tool_handler, tool_router};
@@ -789,8 +789,8 @@ impl SvpMcpServer {
 
 #[tool_handler(router = self.tool_router)]
 impl rmcp::handler::server::ServerHandler for SvpMcpServer {
-    fn get_info(&self) -> ServerInfo {
-        ServerInfo::new(
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(
             ServerCapabilities::builder().enable_tools().build(),
         )
         .with_instructions("Silver-Platter: large-scale VCS change management. Automate contributing changes to source code repositories.".to_string())
