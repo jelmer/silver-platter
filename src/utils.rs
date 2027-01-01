@@ -157,31 +157,36 @@ pub fn merge_conflicts<B1: PyBranch, B2: PyBranch>(
 
     // Reset custom merge hooks, since they could make it harder to detect
     // conflicted merges that would appear on the hosting site.
-    let old_file_contents_mergers = MERGE_HOOKS.get("merge_file_content").unwrap();
-    MERGE_HOOKS.clear("merge_file_contents").unwrap();
+    let old_file_contents_mergers = MERGE_HOOKS.get("merge_file_content")?;
+    MERGE_HOOKS.clear("merge_file_content")?;
 
-    let other_tree = other_repository.revision_tree(&other_revision).unwrap();
-    let result = match Merger::from_revision_ids(
-        &other_tree,
-        other_branch,
-        &main_branch.last_revision(),
-        other_branch,
-    ) {
-        Ok(mut merger) => {
-            merger.set_merge_type(MergeType::Merge3);
-            let tree_merger = merger.make_merger().unwrap();
-            let tt = tree_merger.make_preview_transform().unwrap();
-            !tt.cooked_conflicts().unwrap().is_empty()
+    let conflicted = (|| -> Result<bool, BrzError> {
+        let other_tree = other_repository.revision_tree(&other_revision)?;
+        match Merger::from_revision_ids(
+            &other_tree,
+            other_branch,
+            &main_branch.last_revision(),
+            other_branch,
+        ) {
+            Ok(mut merger) => {
+                merger.set_merge_type(MergeType::Merge3);
+                let tree_merger = merger.make_merger()?;
+                let tt = tree_merger.make_preview_transform()?;
+                let conflicted = !tree_merger.cooked_conflicts()?.is_empty();
+                tt.finalize()?;
+                Ok(conflicted)
+            }
+            Err(MergeError::UnrelatedBranches) => {
+                // Unrelated branches don't technically *have* to lead to
+                // conflicts, but there's not a lot to be salvaged here, either.
+                Ok(true)
+            }
         }
-        Err(MergeError::UnrelatedBranches) => {
-            // Unrelated branches don't technically *have* to lead to
-            // conflicts, but there's not a lot to be salvaged here, either.
-            true
-        }
-    };
+    })();
     for hook in old_file_contents_mergers {
-        MERGE_HOOKS.hook("merge_file_content", hook).unwrap();
+        MERGE_HOOKS.hook("merge_file_content", hook)?;
     }
+    let result = conflicted?;
     std::mem::drop(other_lock);
     std::mem::drop(other_repository_lock);
     std::mem::drop(main_lock);
@@ -299,6 +304,49 @@ mod tests {
         let tree = sprout.tree();
         assert_eq!(tree.last_revision().unwrap(), revid);
         std::mem::drop(sprout);
+    }
+
+    #[test]
+    #[serial]
+    fn test_merge_conflicts_diverged() {
+        use breezyshim::prelude::MutableTree;
+        let _test_env = TestEnv::new();
+        let base = tempfile::tempdir().unwrap();
+        let main = breezyshim::controldir::create_standalone_workingtree(
+            &base.path().join("main"),
+            &breezyshim::controldir::ControlDirFormat::default(),
+        )
+        .unwrap();
+        std::fs::write(base.path().join("main/a"), "one\n").unwrap();
+        main.add(&[std::path::Path::new("a")]).unwrap();
+        main.build_commit().message("Add a").commit().unwrap();
+
+        let other_dir = main
+            .controldir()
+            .sprout(
+                url::Url::from_directory_path(base.path().join("other")).unwrap(),
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        let other = other_dir.open_workingtree().unwrap();
+
+        std::fs::write(base.path().join("main/b"), "main\n").unwrap();
+        main.add(&[std::path::Path::new("b")]).unwrap();
+        main.build_commit().message("Add b").commit().unwrap();
+
+        std::fs::write(base.path().join("other/c"), "other\n").unwrap();
+        other.add(&[std::path::Path::new("c")]).unwrap();
+        other.build_commit().message("Add c").commit().unwrap();
+        assert!(!merge_conflicts(&main.branch(), &other.branch(), None).unwrap());
+
+        std::fs::write(base.path().join("main/a"), "main\n").unwrap();
+        main.build_commit().message("Change a").commit().unwrap();
+        std::fs::write(base.path().join("other/a"), "other\n").unwrap();
+        other.build_commit().message("Change a").commit().unwrap();
+        assert!(merge_conflicts(&main.branch(), &other.branch(), None).unwrap());
     }
 
     #[test]
