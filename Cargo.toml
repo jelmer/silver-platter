@@ -60,10 +60,9 @@ debian = [
 	"dep:debian-control",
 	"breezyshim/debian",
 	"dep:debian-analyzer",
-	"dep:xdg",
 ]
 gpg = ["dep:sequoia-openpgp"]
-last-attempt-db = ["dep:trivialdb"]
+last-attempt-db = ["dep:trivialdb", "dep:xdg"]
 detect-update-changelog = ["debian"]
 cli = ["dep:clap", "dep:env_logger"]
 mcp = ["dep:rmcp", "dep:tokio", "cli"]
