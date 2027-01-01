@@ -52,7 +52,7 @@ testing = [
     "brz-debian",
 ]
 dev = [
-    "ruff==0.14.14"
+    "ruff==0.17.8"
 ]
 
 [tool.setuptools.packages.find]
