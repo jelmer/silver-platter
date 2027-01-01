@@ -183,7 +183,7 @@ pub trait CodemodResult {
     fn tera_context(&self) -> tera::Context {
         match self.context() {
             serde_json::Value::Null => tera::Context::new(),
-            context => tera::Context::from_value(context).unwrap(),
+            context => tera::Context::from_serialize(&context).unwrap(),
         }
     }
 }
